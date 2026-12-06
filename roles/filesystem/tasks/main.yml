@@ -41,12 +41,12 @@
         - jffs2
         - hfs
         - hfsplus
-        - squashfs-tools
+        - squashfs
         - udf
         - usb-storage
         - firewire-core
         - afs
-      ignore_errors: true
+      failed_when: false
 
 - name: Secure important partitions
   when: hardening_fs_secure_mounts | bool

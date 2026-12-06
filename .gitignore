@@ -1,6 +1,10 @@
 # Ansible
 *.retry
 .vault_pass
+.vault_pass*
+host_vars/
+group_vars/*/vault.yml
+*vault*.yml
 group_vars/all_secrets.yml
 *secrets*.yml
 *secret*.yml

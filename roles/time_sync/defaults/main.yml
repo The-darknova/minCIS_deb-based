@@ -1,0 +1,3 @@
+---
+time_sync_ntp_pools:
+  - "2.debian.pool.ntp.org"

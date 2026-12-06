@@ -38,7 +38,7 @@
         value: "{{ item.value }}"
         sysctl_file: /etc/sysctl.d/60-network-hardening.conf
         state: present
-        reload: yes
+        reload: true
       loop:
         - { key: 'net.ipv4.ip_forward', value: '0' }
         - { key: 'net.ipv6.conf.all.forwarding', value: '0' }
@@ -75,7 +75,7 @@
           - iptables-persistent
           - nftables
         state: absent
-        purge: yes
+        purge: true
 
     - name: Install UFW
       ansible.builtin.apt:
@@ -89,7 +89,7 @@
         direction: "{{ item.direction }}"
       loop:
         - { direction: incoming, default: deny }
-        - { direction: outgoing, default: allow }
+        - { direction: outgoing, default: deny }
         - { direction: routed, default: deny }
 
     - name: Allow UFW loopback traffic
@@ -100,7 +100,7 @@
       loop:
         - in
         - out
-      ignore_errors: true
+      failed_when: false
 
     - name: Deny local subnets from external
       community.general.ufw:
@@ -111,8 +111,29 @@
         - 127.0.0.0/8
         - '::1'
 
-    - name: Allow SSH port 22
+    - name: Allow SSH port
       community.general.ufw:
         rule: allow
-        port: '22'
+        port: "{{ network_firewall_ssh_port }}"
         proto: tcp
+
+    - name: Allow outgoing HTTP, HTTPS, DNS, and NTP traffic
+      community.general.ufw:
+        rule: allow
+        direction: out
+        port: "{{ item.port }}"
+        proto: "{{ item.proto }}"
+      loop: "{{ network_firewall_outbound_ports }}"
+
+    - name: Allow outbound IPv4 ICMP in UFW before.rules
+      ansible.builtin.blockinfile:
+        path: /etc/ufw/before.rules
+        insertbefore: '^COMMIT$'
+        marker: '# {mark} ANSIBLE MANAGED OUTBOUND ICMP'
+        block: |
+          # ok icmp codes for OUTPUT
+          -A ufw-before-output -p icmp --icmp-type destination-unreachable -j ACCEPT
+          -A ufw-before-output -p icmp --icmp-type time-exceeded -j ACCEPT
+          -A ufw-before-output -p icmp --icmp-type parameter-problem -j ACCEPT
+          -A ufw-before-output -p icmp --icmp-type echo-request -j ACCEPT
+      notify: Reload UFW

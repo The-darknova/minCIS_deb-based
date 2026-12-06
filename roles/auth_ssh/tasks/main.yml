@@ -6,15 +6,7 @@
     - name: Deploy the legal banner text to motd and issue files
       ansible.builtin.copy:
         dest: "{{ item }}"
-        content: |
-          *******************************************************************************
-          AVERTISSEMENT: Accès autorisé uniquement.
-          Ce système est surveillé à des fins de sécurité. Tout accès ou utilisation
-          non autorisé(e) de ce système est interdit(e) et peut entraîner des sanctions
-          pénales ou civiles.
-          
-          https://changeme.com
-          *******************************************************************************
+        content: "{{ auth_ssh_banner_text }}"
         mode: '0644'
         owner: root
         group: root
@@ -33,11 +25,11 @@
           Banner /etc/issue.net
           PermitRootLogin no
           PermitEmptyPasswords no
-          PasswordAuthentication yes
-          MaxAuthTries 4
-          ClientAliveInterval 30
-          ClientAliveCountMax 3
-          LoginGraceTime 60
+          PasswordAuthentication {{ auth_ssh_password_auth }}
+          MaxAuthTries {{ auth_ssh_max_auth_tries }}
+          ClientAliveInterval {{ auth_ssh_client_alive_interval }}
+          ClientAliveCountMax {{ auth_ssh_client_alive_count_max }}
+          LoginGraceTime {{ auth_ssh_login_grace_time }}
           X11Forwarding no
           AllowTcpForwarding no
           IgnoreRhosts yes
@@ -70,8 +62,8 @@
         dest: /etc/sudoers.d/00-cis-hardening
         content: |
           Defaults use_pty
-          Defaults timestamp_timeout=10
-          Defaults logfile= /var/log/sudo.log
+          Defaults timestamp_timeout={{ auth_ssh_sudo_timestamp_timeout }}
+          Defaults logfile="{{ auth_ssh_sudo_logfile }}"
         mode: '0440'
         owner: root
         group: root
@@ -101,8 +93,8 @@
         dest: /etc/security/pwquality.conf.d/60-hardening-pw.conf
         content: |
           difok = 2
-          minlen = 14
-          minclass = 3
+          minlen = {{ auth_ssh_pwquality_minlen }}
+          minclass = {{ auth_ssh_pwquality_minclass }}
           dcredit = -1
           ucredit = -1
           ocredit = -1
@@ -116,6 +108,7 @@
         group: root
 
     - name: Enforce password expiration in login.defs
+      when: hardening_password_expiration | bool
       ansible.builtin.lineinfile:
         path: /etc/login.defs
         regexp: "{{ item.regexp }}"
@@ -159,6 +152,8 @@
         group: root
         mode: '0600'
         state: touch
+        modification_time: preserve
+        access_time: preserve
 
 - name: PAM Account Lockout Hardening (Faillock)
   when: hardening_pam_faillock | bool
@@ -172,8 +167,8 @@
       ansible.builtin.copy:
         dest: /etc/security/faillock.conf
         content: |
-          deny = 5
-          unlock_time = 900
+          deny = {{ auth_ssh_faillock_deny }}
+          unlock_time = {{ auth_ssh_faillock_unlock_time }}
           even_deny_root
         mode: '0644'
         owner: root
@@ -186,6 +181,7 @@
       loop:
         - /usr/share/pam-configs/faillock
         - /usr/share/pam-configs/faillock_notify
+      register: auth_ssh_faillock_removed
 
     - name: Create unified faillock preauth profile
       ansible.builtin.copy:
@@ -196,10 +192,11 @@
           Priority: 1024
           Auth-Type: Primary
           Auth:
-              required pam_faillock.so preauth silent deny=5 unlock_time=900
+              required pam_faillock.so preauth silent deny={{ auth_ssh_faillock_deny }} unlock_time={{ auth_ssh_faillock_unlock_time }}
         mode: '0644'
         owner: root
         group: root
+      register: auth_ssh_faillock_preauth
 
     - name: Create unified faillock authfail profile
       ansible.builtin.copy:
@@ -214,9 +211,14 @@
         mode: '0644'
         owner: root
         group: root
+      register: auth_ssh_faillock_authfail
 
-    - name: Force update of PAM configuration files
+    - name: Update PAM configuration files for faillock
       ansible.builtin.command: pam-auth-update --package
+      when: >
+        auth_ssh_faillock_removed is changed or
+        auth_ssh_faillock_preauth is changed or
+        auth_ssh_faillock_authfail is changed
       changed_when: true
 
 - name: PAM Password History Hardening (pwhistory)
@@ -231,15 +233,16 @@
           Priority: 1024
           Password-Type: Primary
           Password:
-            requisite pam_pwhistory.so remember=24 enforce_for_root use_authtok
+            requisite pam_pwhistory.so remember={{ auth_ssh_pwhistory_remember }} enforce_for_root use_authtok
         mode: '0644'
         owner: root
         group: root
+      register: auth_ssh_pwhistory_cfg
 
     - name: Enable pwhistory in PAM via pam-auth-update
       ansible.builtin.command: pam-auth-update --enable pwhistory
-      register: pwhistory_output
-      changed_when: "'changed' in pwhistory_output.stdout or pwhistory_output.rc == 0"
+      when: auth_ssh_pwhistory_cfg is changed
+      changed_when: true
 
 - name: Profile Security Hardening
   when: hardening_profile_secure | bool
@@ -248,9 +251,9 @@
       ansible.builtin.copy:
         dest: /etc/profile.d/99-hardening.sh
         content: |
-          readonly TMOUT=900
+          readonly TMOUT={{ auth_ssh_shell_tmout }}
           export TMOUT
-          umask 027
+          umask {{ auth_ssh_umask }}
         mode: '0644'
         owner: root
         group: root

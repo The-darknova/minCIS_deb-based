@@ -9,6 +9,9 @@ hardening_fs_secure_mounts: true
 # Toggles disabling weak dependencies and securing /etc/apt permissions.
 hardening_apt_secure: true
 
+# Toggles running apt update and full-upgrade during playbook execution.
+hardening_apt_update: false
+
 # Toggles installation and enforcement of AppArmor and namespace restrictions.
 hardening_apparmor_enable: true
 
@@ -77,3 +80,6 @@ hardening_pam_pwhistory: true
 
 # Toggles auditd space warning actions.
 hardening_auditd_space_warn: false
+
+# Toggles persistent and compressed journald configuration.
+hardening_journald: true

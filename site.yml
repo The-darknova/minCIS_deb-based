@@ -1,16 +1,21 @@
 ---
-- name: Debian-based linux System Hardening
-  hosts: production_nodes
+- name: Debian-based Linux System Hardening
+  hosts: "{{ target_hosts | default('test_nodes') }}"
   become: true
-  vars_files:
-    - group_vars/all.yml
-    - group_vars/all_secrets.yml
   roles:
-    - common_handlers
-    - filesystem
-    - package_mgmt
-    - time_sync
-    - access_control
-    - kernel_boot
-    - network_firewall
-    - auth_ssh
+    - role: common_handlers
+      tags: [always]
+    - role: filesystem
+      tags: [filesystem]
+    - role: package_mgmt
+      tags: [package_mgmt]
+    - role: time_sync
+      tags: [time_sync]
+    - role: access_control
+      tags: [access_control]
+    - role: kernel_boot
+      tags: [kernel_boot]
+    - role: network_firewall
+      tags: [network_firewall]
+    - role: auth_ssh
+      tags: [auth_ssh]

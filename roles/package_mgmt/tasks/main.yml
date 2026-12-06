@@ -13,18 +13,37 @@
         owner: root
         group: root
 
-    - name: Set secure permissions on /etc/apt directories
+    - name: Set secure permissions on /etc/apt directory
       ansible.builtin.file:
         path: /etc/apt
         state: directory
         mode: '0755'
         owner: root
         group: root
-        recurse: yes
-      
+
+    - name: Find files in /etc/apt
+      ansible.builtin.find:
+        paths: /etc/apt
+        file_type: file
+        recurse: true
+      register: package_mgmt_apt_files
+
+    - name: Set secure permissions on /etc/apt files
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        mode: '0644'
+        owner: root
+        group: root
+      loop: "{{ package_mgmt_apt_files.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+- name: APT System Package Update
+  when: hardening_apt_update | bool
+  block:
     - name: Run APT update and full-upgrade
       ansible.builtin.apt:
-        update_cache: yes
+        update_cache: true
         upgrade: full
 
 - name: Purge GUI components
@@ -37,8 +56,8 @@
           - xserver-*
           - libx11-*
         state: absent
-        purge: yes
-        autoremove: yes
+        purge: true
+        autoremove: true
 
 - name: Purge legacy network services
   when: hardening_purge_services | bool
@@ -79,13 +98,13 @@
           - rsync
           - xinetd
         state: absent
-        purge: yes
-        autoremove: yes
+        purge: true
+        autoremove: true
 
     - name: Check if Postfix is installed
       ansible.builtin.stat:
         path: /etc/postfix/main.cf
-      register: postfix_stat
+      register: package_mgmt_postfix_stat
 
     - name: Secure MTA (Postfix) to listen on loopback-only
       ansible.builtin.lineinfile:
@@ -93,7 +112,7 @@
         regexp: '^inet_interfaces'
         line: 'inet_interfaces = loopback-only'
         state: present
-      when: postfix_stat.stat.exists
+      when: package_mgmt_postfix_stat.stat.exists
 
 - name: Secure cron permissions
   when: hardening_cron_secure | bool

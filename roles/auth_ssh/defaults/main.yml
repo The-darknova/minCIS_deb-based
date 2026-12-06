@@ -1,0 +1,31 @@
+---
+auth_ssh_banner_url: "https://changeme.com"
+auth_ssh_banner_text: |
+  *******************************************************************************
+  AVERTISSEMENT: Accès autorisé uniquement.
+  Ce système est surveillé à des fins de sécurité. Tout accès ou utilisation
+  non autorisé(e) de ce système est interdit(e) et peut entraîner des sanctions
+  pénales ou civiles.
+
+  {{ auth_ssh_banner_url }}
+  *******************************************************************************
+
+auth_ssh_password_auth: "yes"
+auth_ssh_max_auth_tries: 4
+auth_ssh_client_alive_interval: 30
+auth_ssh_client_alive_count_max: 3
+auth_ssh_login_grace_time: 60
+
+auth_ssh_sudo_timestamp_timeout: 10
+auth_ssh_sudo_logfile: "/var/log/sudo.log"
+
+auth_ssh_pwquality_minlen: 14
+auth_ssh_pwquality_minclass: 3
+
+auth_ssh_faillock_deny: 5
+auth_ssh_faillock_unlock_time: 900
+
+auth_ssh_pwhistory_remember: 24
+
+auth_ssh_shell_tmout: 900
+auth_ssh_umask: "027"

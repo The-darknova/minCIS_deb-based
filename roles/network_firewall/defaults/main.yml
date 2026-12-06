@@ -1,0 +1,8 @@
+---
+network_firewall_ssh_port: "22"
+network_firewall_outbound_ports:
+  - { port: "80", proto: "tcp" }
+  - { port: "443", proto: "tcp" }
+  - { port: "53", proto: "tcp" }
+  - { port: "53", proto: "udp" }
+  - { port: "123", proto: "udp" }

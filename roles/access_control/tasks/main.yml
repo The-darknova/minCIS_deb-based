@@ -19,9 +19,9 @@
 
     - name: Enforce all AppArmor profiles
       ansible.builtin.command: aa-enforce /etc/apparmor.d/*
-      register: aa_enforce_output
-      changed_when: "'Enforcing' in aa_enforce_output.stdout or 'changed' in aa_enforce_output.stdout"
-      ignore_errors: true
+      register: access_control_aa_enforce_output
+      changed_when: "'Enforcing' in access_control_aa_enforce_output.stdout or 'changed' in access_control_aa_enforce_output.stdout"
+      failed_when: false
 
     - name: Restrict unprivileged AppArmor namespace
       ansible.posix.sysctl:
@@ -29,7 +29,7 @@
         value: '1'
         sysctl_file: /etc/sysctl.d/60-apparmor-namespace.conf
         state: present
-        reload: yes
+        reload: true
         ignoreerrors: true
 
 - name: Auditd Installation and Enforcement
@@ -45,9 +45,9 @@
     - name: Enable and start auditd
       ansible.builtin.systemd:
         name: auditd
-        enabled: yes
+        enabled: true
         state: started
-      ignore_errors: true
+      failed_when: false
 
     - name: Enable Auditd in GRUB
       ansible.builtin.replace:
@@ -63,29 +63,37 @@
         replace: 'GRUB_CMDLINE_LINUX="\1 audit_backlog_limit=8192"'
       notify: Update GRUB
 
+    - name: Check if auditd.conf exists
+      ansible.builtin.stat:
+        path: /etc/audit/auditd.conf
+      register: access_control_auditd_conf_stat
+
     - name: Ensure audit logs are not automatically deleted
       ansible.builtin.lineinfile:
         path: /etc/audit/auditd.conf
         regexp: '^max_log_file_action\s*='
-        line: 'max_log_file_action = keep_logs'
+        line: "max_log_file_action = {{ access_control_auditd_max_log_file_action }}"
         state: present
+      when: access_control_auditd_conf_stat.stat.exists
       notify: Restart Auditd
-      ignore_errors: true
 
     - name: Ensure system warns when audit logs are low on space
-      when: hardening_auditd_space_warn | bool
+      when:
+        - hardening_auditd_space_warn | bool
+        - access_control_auditd_conf_stat.stat.exists
       ansible.builtin.lineinfile:
         path: /etc/audit/auditd.conf
         regexp: '^{{ item.key }}\s*='
         line: '{{ item.key }} = {{ item.value }}'
         state: present
       loop:
-        - { key: 'space_left_action', value: 'email' }
-        - { key: 'action_mail_acct', value: 'root' }
-        - { key: 'admin_space_left_action', value: 'halt' }
+        - { key: 'space_left_action', value: '{{ access_control_auditd_space_left_action }}' }
+        - { key: 'action_mail_acct', value: '{{ access_control_auditd_action_mail_acct }}' }
+        - { key: 'admin_space_left_action', value: '{{ access_control_auditd_admin_space_left_action }}' }
       notify: Restart Auditd
 
     - name: Deploy CIS auditd rules
+      when: hardening_auditd_rules | bool
       ansible.builtin.copy:
         src: 60-cis-auditd.rules
         dest: /etc/audit/rules.d/60-cis-auditd.rules
@@ -95,6 +103,7 @@
       notify: Restart Auditd
 
 - name: Journald Configuration
+  when: hardening_journald | bool
   block:
     - name: Ensure journald drop-in directory exists
       ansible.builtin.file:

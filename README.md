@@ -19,25 +19,30 @@ The playbook follows a modular Role-Based architecture, making it easy to turn s
 
 ```text
 minCIS_deb-based/
-├── Debian_based_v3.md     # Comprehensive manual hardening guide
-├── inventory.ini          # Server inventory targeting your environments
-├── site.yml               # Master playbook defining role execution order
+├── .ansible-lint                    # Ansible Lint profile configuration
+├── .yamllint                        # YAML formatting & lint rules
+├── .github/workflows/lint.yml       # CI pipeline (yamllint, syntax-check, ansible-lint)
+├── Debian_based_hardening_v3.md     # Comprehensive manual hardening guide
+├── ansible.cfg                      # Ansible timeout & escalation settings
+├── inventory.ini                    # Server inventory targeting your environments
+├── requirements.yml                 # Required Ansible Galaxy collections
+├── site.yml                         # Master playbook defining role execution order & tags
 ├── group_vars/
-│   └── all.yml            # Global feature toggles for all hardening metrics
-└── roles/                 # Modular hardening roles
-    ├── access_control/    # AppArmor and Auditd enforcement
-    ├── auth_ssh/          # SSH, PAM policies, Sudo restrictions, Banners
-    ├── common_handlers/   # Global handlers (Reboot, SSH restart, GRUB)
-    ├── filesystem/        # Secure mount options and FS blacklisting
-    ├── kernel_boot/       # Kernel sysctl, coredumps, GRUB permissions
-    ├── network_firewall/  # Network sysctl, UFW, exotic protocols removal
-    ├── package_mgmt/      # APT security and legacy service purging
-    └── time_sync/         # Time synchronization (Chrony)
+│   └── all.yml                      # Global feature toggles for all hardening metrics
+└── roles/                           # Modular hardening roles (with defaults/main.yml)
+    ├── access_control/              # AppArmor, Auditd, and Journald enforcement
+    ├── auth_ssh/                    # SSH, PAM policies, Sudo restrictions, Banners
+    ├── common_handlers/             # Global handlers (Reboot, SSH, GRUB, UFW, etc.)
+    ├── filesystem/                  # Secure mount options and FS blacklisting
+    ├── kernel_boot/                 # Kernel sysctl, coredumps, GRUB permissions
+    ├── network_firewall/            # Network sysctl, UFW, exotic protocols removal
+    ├── package_mgmt/                # APT security and legacy service purging
+    └── time_sync/                   # Time synchronization (Chrony)
 ```
 
 ### Execution Flow (`site.yml`)
 
-The main playbook targets the `test_nodes` group and executes the following roles sequentially:
+The main playbook targets `test_nodes` by default (override with `-e target_hosts=production_nodes`) and executes the following roles sequentially:
 
 1. **`common_handlers`**: Consolidates global handlers (e.g., `Restart SSH`, `Reboot System`, `Update GRUB`) invoked by multiple roles.
 
@@ -67,11 +72,11 @@ The main playbook targets the `test_nodes` group and executes the following role
 7. **`network_firewall`**:
    - Blacklists exotic networking protocols (dccp, tipc, rds, sctp).
    - Secures the TCP/IP stack via Sysctl (disables IP forwarding, enables SYN cookies, logs martians).
-   - Installs and configures **UFW** (Uncomplicated Firewall) with a strict default deny-all (in/out/routed) policy, explicitly allowing only outbound DNS and Web traffic.
+   - Installs and configures **UFW** (Uncomplicated Firewall) with a strict default deny-all (in/out/routed) policy, explicitly allowing only outbound DNS, NTP, Web, and ICMP traffic.
 
 8. **`auth_ssh`**:
    - Deploys legal warning banners (`/etc/issue`, `/etc/motd`).
-   - Heavily restricts SSH daemon access (`PermitRootLogin no`, `PasswordAuthentication no`, `X11Forwarding no`).
+   - Heavily restricts SSH daemon access (`PermitRootLogin no`, `X11Forwarding no`, `DisableForwarding yes`, with `auth_ssh_password_auth` configurable in defaults).
    - Implements strict **PAM** password complexity (`dictcheck`), history (`pwhistory`), and explicit lockout profiles (`faillock`).
    - Enforces strict file permissions on critical system authentication files (`shadow`, `gshadow`, `shells`, `opasswd`).
    - Enables detailed Sudo auditing and secures `cron` directories.
@@ -80,7 +85,7 @@ The main playbook targets the `test_nodes` group and executes the following role
 
 ## ⚙️ Configuration & Toggles
 
-Configuration is managed globally through `group_vars/all.yml` and can be overridden per host group in `inventory.ini`. Every hardening metric corresponds to a toggle variable, allowing highly granular control:
+Configuration is managed globally through `group_vars/all.yml` and can be overridden per environment in `group_vars/<env>/vars.yml` or per host in `host_vars/<hostname>/vars.yml`. Every hardening metric corresponds to a toggle variable, allowing highly granular control:
 
 ```yaml
 # Examples of toggles in group_vars/all.yml:
@@ -101,45 +106,161 @@ If a configuration breaks an application, you can simply change its correspondin
 ## 🚀 Setup and Execution Instructions
 
 > [!NOTE]
-> For more in-depth information, architectural concepts, and manual step-by-step equivalents, please refer to the comprehensive [Debian_based_v3.md](Debian_based_v3.md) guide included in this repository.
+> For more in-depth information, architectural concepts, and manual step-by-step equivalents, please refer to the comprehensive [Debian_based_hardening_v3.md](Debian_based_hardening_v3.md) guide included in this repository.
 
 ### 1. Environment and Policy Customization
 
 Before running the playbook, you must align the configuration with your specific environment and company policies:
-- **Inventory Settings:** Edit the `inventory.ini` file to specify your target nodes. You can separate servers into logical groups (`[test_nodes]`, `[production_nodes]`) and apply variable overrides.
-- **Legal Warning Banner:** Edit the `motd` and `issue` banner text within `roles/auth_ssh/tasks/main.yml` to match your company's official legal login warning policy.
+- **Inventory Settings:** Edit `inventory.ini` to organize target hostnames into logical groups (`[test_nodes]`, `[production_nodes]`). Keep hostnames only in `inventory.ini` and place IPs, usernames, and secrets inside `host_vars/<hostname>/`.
+- **Legal Warning Banner:** Override `auth_ssh_banner_url` and `auth_ssh_banner_text` in `group_vars/all.yml` (or per environment in `group_vars/<env>/vars.yml`) to match your organization's legal login warning policy.
+- **Role Defaults:** Tune SSH, PAM (`pwquality`, `faillock`, `pwhistory`), `auditd`, NTP pools, and UFW outbound ports via each role's `defaults/main.yml`.
 
 ### 2. Pre-flight Security Verification
 
 > [!WARNING]
-> **SSH Keys Required!** The `auth_ssh` role forcibly disables password-based authentication (`PasswordAuthentication no`) and root login (`PermitRootLogin no`). **You MUST ensure you have an SSH Key registered and authorized for your admin user on the target servers before running this playbook.** If you do not, you will lock yourself out permanently.
+> **SSH Keys Recommended!** The `auth_ssh` role disables root login (`PermitRootLogin no`) and enforces strict PAM lockout (`faillock`). **You MUST ensure you have a standard user with `sudo` privileges or an SSH Key registered and authorized on the target servers before running this playbook.** If you set `auth_ssh_password_auth: "no"` without an SSH key, you will lock yourself out permanently.
 > 
 > **Test Environment First!** These changes drastically limit system capabilities. Certain non-standard applications and legacy protocols will break. **Always apply the playbook to `[test_nodes]` first** so you can tweak the toggles in `group_vars/all.yml` before touching production.
 
-### 3. Securing Credentials (Ansible Vault)
+### 3. Securing Credentials & Multi-Environment Vars (`host_vars` & `group_vars`)
 
-Your `inventory.ini` shouldn't store plain-text credentials (`ansible_ssh_pass`, `ansible_become_pass`). Use Ansible Vault to encrypt them.
-Create an encrypted file to hold your sensitive variables:
+Never store plain-text credentials (`ansible_password`, `ansible_become_pass`) in `inventory.ini`. Instead, split non-secret variables (`vars.yml`) from encrypted secrets (`vault.yml`) using Ansible's automatic `host_vars/<hostname>/` and `group_vars/<env>/` directories.
 
-```bash
-ansible-vault create group_vars/all_secrets.yml
+> [!NOTE]
+> `.gitignore` already excludes `host_vars/`, `group_vars/*/vault.yml`, `*vault*.yml`, and `.vault_pass*` so real IPs, usernames, and encrypted vaults stay out of Git history. Use distinct `--vault-id` labels (for example `test@prompt` and `prod@prompt`) so environments do not share the same Vault password.
+
+#### A. Per-Host Credentials (`host_vars/<hostname>/`)
+Use `host_vars/<hostname>/` when each device has its own username, mixes SSH password and SSH key authentication, and requires a unique `become` password.
+
+1. Keep `inventory.ini` limited to group memberships and hostnames:
+
+```ini
+[test_nodes]
+deb-node-01
+deb-node-02
+
+[production_nodes]
+deb-prod-01
+deb-prod-02
+
+[debian_servers:children]
+test_nodes
+production_nodes
 ```
 
-Inside, add your passwords:
+2. Configure a password-authenticated host (`host_vars/deb-node-01/`):
 
+`host_vars/deb-node-01/vars.yml`:
 ```yaml
-ansible_ssh_pass: "your_secure_password"
-ansible_become_pass: "your_secure_password"
+---
+ansible_host: 192.168.1.101
+ansible_user: admin_node01
+ansible_password: "{{ vault_ssh_pass }}"
+ansible_become_pass: "{{ vault_become_pass }}"
 ```
 
-Remove the plain-text passwords from `inventory.ini`.
+`host_vars/deb-node-01/vault.yml` (encrypt with `ansible-vault`):
+```yaml
+---
+vault_ssh_pass: "unique_ssh_password_01"
+vault_become_pass: "unique_sudo_password_01"
+```
 
-### 4. Running the Playbook
+3. Configure an SSH-key host with its own `become` password (`host_vars/deb-node-02/`):
 
-To deploy the hardening configuration across all Debian servers using your Vault password:
+`host_vars/deb-node-02/vars.yml`:
+```yaml
+---
+ansible_host: 192.168.1.102
+ansible_user: admin_node02
+ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+ansible_become_pass: "{{ vault_become_pass }}"
+```
+
+`host_vars/deb-node-02/vault.yml` (encrypt with `ansible-vault`):
+```yaml
+---
+vault_become_pass: "unique_sudo_password_02"
+```
+
+4. Encrypt the per-host vault files using the environment's Vault ID:
 
 ```bash
-ansible-playbook -i inventory.ini site.yml --ask-vault-pass
+ansible-vault encrypt --vault-id test@prompt host_vars/deb-node-01/vault.yml host_vars/deb-node-02/vault.yml
+```
+
+> [!IMPORTANT]
+> Install `sshpass` on your Ansible control node (`apt install sshpass` / `dnf install sshpass` / `pacman -S sshpass`) whenever any host connects via `ansible_password`.
+
+#### B. Grouped Environment Vars & Vaults (`group_vars/<env>/`)
+Use `group_vars/<env>/` to share policy overrides and environment-wide secrets (such as custom NTP servers, banners, SSH ports, or shared registration tokens) across all hosts in `test_nodes` or `production_nodes`.
+
+1. **Test environment (`group_vars/test_nodes/`)**:
+
+`group_vars/test_nodes/vars.yml`:
+```yaml
+---
+hardening_apt_update: true
+auth_ssh_banner_url: "https://test.changeme.com"
+time_sync_ntp_pools:
+  - "{{ vault_ntp_pool }}"
+```
+
+`group_vars/test_nodes/vault.yml` (encrypted with `--vault-id test@prompt`):
+```yaml
+---
+vault_ntp_pool: "ntp.test.changeme.com"
+```
+
+2. **Production environment (`group_vars/production_nodes/`)**:
+
+`group_vars/production_nodes/vars.yml`:
+```yaml
+---
+hardening_apt_update: false
+network_firewall_ssh_port: "2222"
+auth_ssh_banner_url: "https://changeme.com"
+time_sync_ntp_pools:
+  - "{{ vault_ntp_pool }}"
+```
+
+`group_vars/production_nodes/vault.yml` (encrypted with `--vault-id prod@prompt`):
+```yaml
+---
+vault_ntp_pool: "ntp.prod.changeme.com"
+```
+
+3. Encrypt each environment vault with its own Vault ID:
+
+```bash
+ansible-vault encrypt --vault-id test@prompt group_vars/test_nodes/vault.yml
+ansible-vault encrypt --vault-id prod@prompt group_vars/production_nodes/vault.yml
+```
+
+### 4. Installing Collections & Running the Playbook
+
+Install the required Ansible Galaxy collections before the first run:
+
+```bash
+ansible-galaxy collection install -r requirements.yml
+```
+
+Deploy to the default `test_nodes` group:
+
+```bash
+ansible-playbook -i inventory.ini site.yml --vault-id test@prompt
+```
+
+Deploy to `production_nodes`:
+
+```bash
+ansible-playbook -i inventory.ini site.yml -e target_hosts=production_nodes --vault-id prod@prompt
+```
+
+You can also target a single host or specific roles:
+
+```bash
+ansible-playbook -i inventory.ini site.yml --limit deb-node-01 --tags network_firewall,auth_ssh --vault-id test@prompt
 ```
 
 ### 5. Post-Execution

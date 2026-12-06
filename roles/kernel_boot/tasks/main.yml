@@ -3,13 +3,18 @@
 - name: Secure Grub Configuration
   when: hardening_grub_secure | bool
   block:
+    - name: Check if /boot/grub/grub.cfg exists
+      ansible.builtin.stat:
+        path: /boot/grub/grub.cfg
+      register: kernel_boot_grub_cfg_stat
+
     - name: Restrict permissions on /boot/grub/grub.cfg
       ansible.builtin.file:
         path: /boot/grub/grub.cfg
         owner: root
         group: root
         mode: 'u-x,go-rwx'
-      ignore_errors: true # In case grub is not installed or path is different
+      when: kernel_boot_grub_cfg_stat.stat.exists
 
 - name: Kernel Sysctl Restrictions
   when: hardening_kernel_sysctl | bool
@@ -20,7 +25,7 @@
         value: "{{ item.value }}"
         sysctl_file: /etc/sysctl.d/60-process-hardening.conf
         state: present
-        reload: yes
+        reload: true
       loop:
         - { key: 'kernel.randomize_va_space', value: '2' }
         - { key: 'kernel.yama.ptrace_scope', value: '1' }
@@ -47,4 +52,4 @@
           - prelink
           - apport
         state: absent
-        purge: yes
+        purge: true

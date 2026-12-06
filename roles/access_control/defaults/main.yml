@@ -1,0 +1,6 @@
+---
+access_control_auditd_max_log_file_action: "keep_logs"
+access_control_auditd_space_left_action: "email"
+access_control_auditd_action_mail_acct: "root"
+# Set to "halt" for strict CIS compliance if /var/log/audit is dedicated and monitored.
+access_control_auditd_admin_space_left_action: "suspend"
